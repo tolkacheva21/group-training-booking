@@ -26,12 +26,12 @@ class Inventory extends Model
 
     /**
      * Количество, занятое тренировками, которые пересекаются с указанным периодом.
-     * Отменённые тренировки и завершившиеся ранее не учитываются — инвентарь возвращается.
+     * Отменённые и отклонённые тренировки не учитываются — инвентарь возвращается.
      */
     public function occupiedBetween(CarbonInterface $start, CarbonInterface $end, ?int $exceptWorkoutId = null): int
     {
         return (int) $this->workouts()
-            ->notCancelled()
+            ->occupyingResources()
             ->where('workout_start', '<', $end)
             ->where('workout_end', '>', $start)
             ->when($exceptWorkoutId, fn ($query) => $query->whereKeyNot($exceptWorkoutId))
@@ -64,7 +64,7 @@ class Inventory extends Model
 
     /**
      * Предстоящие и текущие тренировки, которые резервируют инвентарь.
-     * Отменённые и завершившиеся тренировки сюда не попадают.
+     * Отменённые, отклонённые и завершившиеся тренировки сюда не попадают.
      *
      * @return Collection<int, Workout>
      */
@@ -73,6 +73,7 @@ class Inventory extends Model
         if ($this->relationLoaded('workouts')) {
             return $this->workouts
                 ->filter(fn (Workout $workout) => ! $workout->isCancelled()
+                    && ! $workout->isRejected()
                     && $workout->workout_end->greaterThan(now())
                     && (int) $workout->inventory_quantity > 0)
                 ->sortBy('workout_start')
@@ -80,7 +81,7 @@ class Inventory extends Model
         }
 
         return $this->workouts()
-            ->notCancelled()
+            ->occupyingResources()
             ->where('workout_end', '>', now())
             ->where('inventory_quantity', '>', 0)
             ->orderBy('workout_start')

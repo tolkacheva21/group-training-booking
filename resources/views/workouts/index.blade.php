@@ -44,7 +44,11 @@
 
                             <td>{{ number_format((float) $workout->price, 2, ',', ' ') }} ₽</td>
 
-                            <td>{{ $workout->statusLabel() }}</td>
+                            <td>
+                                <span class="badge @if ($workout->isPendingApproval()) badge-pending @elseif ($workout->isRejected()) badge-rejected @endif">
+                                    {{ $workout->statusLabel() }}
+                                </span>
+                            </td>
 
                             <td>
                                 {{ $workout->current_participants }}
@@ -62,6 +66,32 @@
                                        href="{{ route('workouts.edit', $workout) }}">
                                         Изменить
                                     </a>
+                                @endcan
+
+                                @can('approve', $workout)
+                                    <form class="inline"
+                                          action="{{ route('workouts.approve', $workout) }}"
+                                          method="POST">
+                                        @csrf
+                                        @method('PATCH')
+
+                                        <button type="submit">Подтвердить</button>
+                                    </form>
+                                @endcan
+
+                                @can('reject', $workout)
+                                    <form class="inline"
+                                          action="{{ route('workouts.reject', $workout) }}"
+                                          method="POST">
+                                        @csrf
+                                        @method('PATCH')
+
+                                        <button class="button-danger"
+                                                type="submit"
+                                                onclick="return confirm('Отклонить тренировку? После этого вы сможете создать новую.')">
+                                            Отклонить
+                                        </button>
+                                    </form>
                                 @endcan
 
                                 @can('delete', $workout)

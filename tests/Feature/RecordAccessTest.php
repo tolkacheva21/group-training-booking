@@ -139,6 +139,31 @@ test('trainer can view records of own workout but not of other workouts', functi
     $this->actingAs($workout->trainer)->delete(route('records.destroy', $ownRecord))->assertForbidden();
 });
 
+test('trainer sees confirmed and rejected records for own workouts', function () {
+    $workout = createFutureWorkout();
+    $confirmedRecord = Record::create([
+        'workout_id' => $workout->id,
+        'user_id' => User::factory()->create()->id,
+        'status_id' => Status::idOf(Status::Confirmed),
+    ]);
+    $rejectedRecord = Record::create([
+        'workout_id' => $workout->id,
+        'user_id' => User::factory()->create()->id,
+        'status_id' => Status::idOf(Status::Rejected),
+    ]);
+    $otherRecord = Record::create([
+        'workout_id' => createFutureWorkout()->id,
+        'user_id' => User::factory()->create()->id,
+        'status_id' => Status::idOf(Status::Confirmed),
+    ]);
+
+    $this->actingAs($workout->trainer)->get(route('records.index'))
+        ->assertOk()
+        ->assertSee(route('records.show', $confirmedRecord), false)
+        ->assertSee(route('records.show', $rejectedRecord), false)
+        ->assertDontSee(route('records.show', $otherRecord), false);
+});
+
 test('database seeder creates the admin account', function () {
     $this->seed(DatabaseSeeder::class);
 

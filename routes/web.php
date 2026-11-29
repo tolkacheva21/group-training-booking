@@ -41,10 +41,19 @@ Route::middleware(['auth', 'role:admin,manager'])->group(function () {
     Route::resource('inventories', InventoryController::class)->except(['show']);
 });
 
-// Управление тренировками: администратор, менеджер (любые) и тренер (только свои).
-// Права на конкретную тренировку проверяются политикой WorkoutPolicy.
+// Создание и управление тренировками: только администратор и менеджер.
+Route::middleware(['auth', 'role:admin,manager'])->group(function () {
+    Route::resource('workouts', WorkoutController::class)->except(['index', 'show']);
+});
+
+// Просмотр доступен всем ролям, работающим с тренировками.
 Route::middleware(['auth', 'role:admin,manager,trainer'])->group(function () {
-    Route::resource('workouts', WorkoutController::class);
+    Route::get('workouts', [WorkoutController::class, 'index'])->name('workouts.index');
+    Route::get('workouts/{workout}', [WorkoutController::class, 'show'])->name('workouts.show');
+    Route::patch('workouts/{workout}/approve', [WorkoutController::class, 'approve'])
+        ->name('workouts.approve');
+    Route::patch('workouts/{workout}/reject', [WorkoutController::class, 'reject'])
+        ->name('workouts.reject');
 });
 
 // Подтверждение и отклонение записей: администратор и менеджер

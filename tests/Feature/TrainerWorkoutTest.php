@@ -71,28 +71,26 @@ test('trainer sees only own workouts', function () {
     $this->actingAs($trainer)->get(route('workouts.index'))
         ->assertOk()
         ->assertSee(route('workouts.show', $ownWorkout), false)
-        ->assertDontSee(route('workouts.show', $otherWorkout), false);
+        ->assertDontSee(route('workouts.show', $otherWorkout), false)
+        ->assertDontSee('Добавить тренировку');
 
     $this->actingAs($trainer)->get(route('workouts.show', $otherWorkout))->assertForbidden();
 });
 
-test('trainer creates and edits own workout but not workouts of others', function () {
+test('trainer cannot create or edit workouts', function () {
     $trainer = userWithRole('trainer');
     $room = Room::create(['number' => 1, 'capacity' => 10]);
 
-    $this->actingAs($trainer)->get(route('workouts.create'))->assertOk();
+    $this->actingAs($trainer)->get(route('workouts.create'))->assertForbidden();
 
     $this->actingAs($trainer)->post(route('workouts.store'), [
         'trainer_id' => $trainer->id,
         'room_id' => $room->id,
         'workout_start' => now()->addDay()->setTime(10, 0)->format('Y-m-d H:i'),
         'workout_end' => now()->addDay()->setTime(11, 0)->format('Y-m-d H:i'),
-    ])->assertRedirect(route('workouts.index'));
+    ])->assertForbidden();
 
-    $workout = Workout::sole();
-    expect($workout->trainer->is($trainer))->toBeTrue();
-
-    $this->actingAs($trainer)->get(route('workouts.edit', $workout))->assertOk();
+    expect(Workout::count())->toBe(0);
 
     $otherWorkout = workoutFor(userWithRole('trainer'));
     $this->actingAs($trainer)->get(route('workouts.edit', $otherWorkout))->assertForbidden();
@@ -108,9 +106,9 @@ test('trainer cannot assign a workout to another trainer', function () {
         'room_id' => $room->id,
         'workout_start' => now()->addDay()->setTime(10, 0)->format('Y-m-d H:i'),
         'workout_end' => now()->addDay()->setTime(11, 0)->format('Y-m-d H:i'),
-    ])->assertRedirect(route('workouts.index'));
+    ])->assertForbidden();
 
-    expect(Workout::sole()->trainer->is($trainer))->toBeTrue();
+    expect(Workout::count())->toBe(0);
 });
 
 test('trainer sees records on own workout', function () {

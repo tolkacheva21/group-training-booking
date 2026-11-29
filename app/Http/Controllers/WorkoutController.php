@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\WorkoutApprovalStatus;
 use App\Models\Inventory;
 use App\Models\Role;
 use App\Models\Room;
@@ -24,12 +25,14 @@ class WorkoutController extends Controller
 
     public function index(Request $request): View
     {
-        // Тренер видит только тренировки, которые назначены ему
+        // Тренер видит только тренировки, которые назначены ему.
+        // Неподтверждённые показываются первыми, чтобы он не пропустил запрос.
         $workouts = Workout::with(['trainer', 'room'])
             ->when(
                 Gate::denies('manage', Workout::class),
                 fn ($query) => $query->where('trainer_id', $request->user()->id)
             )
+            ->orderByRaw('case when approval_status = ? then 0 else 1 end', [WorkoutApprovalStatus::Pending->value])
             ->orderBy('workout_start')
             ->get();
 
@@ -57,11 +60,76 @@ class WorkoutController extends Controller
             $this->ensureScheduleAvailable($data);
             $this->ensureInventoryAvailable($data);
 
-            Workout::create($data);
+            Workout::create($data + [
+                'approval_status' => WorkoutApprovalStatus::Pending,
+                'approved_at' => null,
+            ]);
         });
 
         return redirect()->route('workouts.index')
-            ->with('success', 'Тренировка создана.');
+            ->with('success', Gate::allows('manage', Workout::class)
+                ? 'Тренировка создана и отправлена тренеру на подтверждение.'
+                : 'Тренировка создана.');
+    }
+
+    /**
+     * Тренер подтверждает тренировку, назначенную менеджером. После этого
+     * на неё можно записаться.
+     */
+    public function approve(Workout $workout): RedirectResponse
+    {
+        Gate::authorize('approve', $workout);
+
+        DB::transaction(function () use ($workout) {
+            $currentWorkout = Workout::whereKey($workout->id)->lockForUpdate()->firstOrFail();
+
+            if (! $currentWorkout->needsApproval()) {
+                throw ValidationException::withMessages([
+                    'workout' => 'Эту тренировку уже нельзя подтвердить.',
+                ]);
+            }
+
+            $this->schedule->ensureAvailable(
+                $currentWorkout->workout_start,
+                $currentWorkout->workout_end,
+                $currentWorkout->trainer_id,
+                $currentWorkout->room_id,
+                $currentWorkout->id,
+            );
+
+            $currentWorkout->approve();
+        });
+
+        return back()->with('success', 'Тренировка подтверждена.');
+    }
+
+    /**
+     * Тренер отклоняет тренировку, назначенную менеджером: она перестаёт
+     * занимать тренера, зал и инвентарь, но остаётся в списке для истории.
+     */
+    public function reject(Workout $workout): RedirectResponse
+    {
+        Gate::authorize('reject', $workout);
+
+        DB::transaction(function () use ($workout) {
+            $currentWorkout = Workout::whereKey($workout->id)->lockForUpdate()->firstOrFail();
+
+            if (! $currentWorkout->needsApproval()) {
+                throw ValidationException::withMessages([
+                    'workout' => 'Эту тренировку уже нельзя отклонить.',
+                ]);
+            }
+
+            if ($currentWorkout->bookedRecords()->exists()) {
+                throw ValidationException::withMessages([
+                    'workout' => 'На тренировку уже есть записи, отклонить её нельзя.',
+                ]);
+            }
+
+            $currentWorkout->reject();
+        });
+
+        return back()->with('success', 'Тренировка отклонена. Менеджер увидит отказ.');
     }
 
     public function show(Workout $workout): View
@@ -108,8 +176,19 @@ class WorkoutController extends Controller
 
             $this->ensureInventoryAvailable($data, $currentWorkout->id);
 
+            $needsReapproval = Gate::allows('manage', Workout::class)
+                && ($this->needsReapproval($currentWorkout, $data) || $currentWorkout->isRejected());
+
             $currentWorkout->fill($data);
             $currentWorkout->current_participants = $participants;
+
+            // Менеджер изменил ключевые условия тренировки или правит отклонённую —
+            // тренер должен согласовать её заново. Если участники уже записаны, не сбрасываем.
+            if ($needsReapproval && $participants === 0) {
+                $currentWorkout->approval_status = WorkoutApprovalStatus::Pending;
+                $currentWorkout->approved_at = null;
+            }
+
             $currentWorkout->save();
         });
 
@@ -269,5 +348,18 @@ class WorkoutController extends Controller
             'inventory_quantity.required_with' => 'Укажите количество инвентаря.',
             'inventory_quantity.min' => 'Количество инвентаря должно быть не меньше 1.',
         ];
+    }
+
+    /**
+     * Проверяет, нужна ли переподтверждение при изменении ключевых параметров.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function needsReapproval(Workout $workout, array $data): bool
+    {
+        return $workout->trainer_id !== (int) $data['trainer_id']
+            || $workout->room_id !== (int) $data['room_id']
+            || ! $workout->workout_start->equalTo(Carbon::parse($data['workout_start']))
+            || ! $workout->workout_end->equalTo(Carbon::parse($data['workout_end']));
     }
 }

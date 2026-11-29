@@ -3,6 +3,13 @@
     $currentTrainerId = old('trainer_id', $workout->trainer_id ?? auth()->id());
 @endphp
 
+@if ($canManage && isset($workout))
+    <p class="muted">
+        Изменение тренера, зала или времени вернёт тренировку на подтверждение тренеру.
+        Пока тренер не подтвердит, записаться на неё нельзя.
+    </p>
+@endif
+
 @if ($canManage)
     <label for="trainer_id">Тренер</label>
 

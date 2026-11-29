@@ -16,11 +16,11 @@ class WorkoutPolicy
     }
 
     /**
-     * Trainers schedule and edit their own workouts.
+     * Trainers do not create workouts; they only respond to manager assignments.
      */
     public function create(User $user): bool
     {
-        return in_array($user->role?->name, ['admin', 'manager', 'trainer'], true);
+        return $this->manage($user);
     }
 
     /**
@@ -36,7 +36,7 @@ class WorkoutPolicy
      */
     public function update(User $user, Workout $workout): bool
     {
-        return $this->manage($user) || $workout->trainer_id === $user->id;
+        return $this->manage($user);
     }
 
     /**
@@ -44,6 +44,26 @@ class WorkoutPolicy
      */
     public function delete(User $user, Workout $workout): bool
     {
-        return $this->manage($user) || $workout->trainer_id === $user->id;
+        return $this->manage($user);
+    }
+
+    /**
+     * Trainer confirms the workout assigned to them by a manager.
+     */
+    public function approve(User $user, Workout $workout): bool
+    {
+        return $user->role?->name === 'trainer'
+            && $workout->trainer_id === $user->id
+            && $workout->needsApproval();
+    }
+
+    /**
+     * Trainer declines the workout assigned to them by a manager.
+     */
+    public function reject(User $user, Workout $workout): bool
+    {
+        return $user->role?->name === 'trainer'
+            && $workout->trainer_id === $user->id
+            && $workout->needsApproval();
     }
 }
