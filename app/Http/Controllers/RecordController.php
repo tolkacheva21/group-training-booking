@@ -33,8 +33,15 @@ class RecordController extends Controller
 
         $records = Record::with(['user', 'status', 'workout.trainer', 'workout.room'])
             ->when(
-                Gate::denies('viewAll', Record::class),
-                fn ($query) => $query->where('user_id', $user->id)
+                $user->role?->name === 'trainer',
+                fn ($query) => $query->whereHas(
+                    'workout',
+                    fn ($workoutQuery) => $workoutQuery->where('trainer_id', $user->id)
+                ),
+                fn ($query) => $query->when(
+                    Gate::denies('viewAll', Record::class),
+                    fn ($query) => $query->where('user_id', $user->id)
+                )
             )
             ->latest('id')
             ->get();
@@ -43,6 +50,7 @@ class RecordController extends Controller
         $workouts = $canBook
             ? Workout::with(['trainer', 'room'])
                 ->withCount('bookedRecords as booked_count')
+                ->approved()
                 ->notCancelled()
                 ->where('workout_start', '>', now())
                 ->orderBy('workout_start')

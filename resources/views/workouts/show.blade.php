@@ -15,6 +15,37 @@
 
         <p>Статус: {{ $workout->statusLabel() }}</p>
 
+        @if ($workout->needsApproval() && auth()->user()->can('approve', $workout))
+            <div class="flash">
+                Тренировку назначил менеджер. Подтвердите её, чтобы открыть запись,
+                или отклоните, если время не подходит.
+
+                <div class="actions" style="margin-top: 12px;">
+                    <form class="inline"
+                          action="{{ route('workouts.approve', $workout) }}"
+                          method="POST">
+                        @csrf
+                        @method('PATCH')
+
+                        <button type="submit">Подтвердить тренировку</button>
+                    </form>
+
+                    <form class="inline"
+                          action="{{ route('workouts.reject', $workout) }}"
+                          method="POST">
+                        @csrf
+                        @method('PATCH')
+
+                        <button class="button-danger"
+                                type="submit"
+                                onclick="return confirm('Отклонить тренировку?')">
+                            Отклонить тренировку
+                        </button>
+                    </form>
+                </div>
+            </div>
+        @endif
+
         <p>Тренер: {{ $workout->trainer->name }}</p>
 
         <p>Зал: №{{ $workout->room->number }}</p>

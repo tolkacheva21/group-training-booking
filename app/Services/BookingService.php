@@ -83,6 +83,18 @@ class BookingService
             ]);
         }
 
+        if ($workout->isRejected()) {
+            throw ValidationException::withMessages([
+                'workout_id' => 'Тренировку отклонил тренер, запись недоступна.',
+            ]);
+        }
+
+        if (! $workout->isApproved()) {
+            throw ValidationException::withMessages([
+                'workout_id' => 'Тренировка ещё не подтверждена тренером, запись недоступна.',
+            ]);
+        }
+
         if ($workout->isFinished()) {
             throw ValidationException::withMessages([
                 'workout_id' => 'Тренировка уже завершилась, запись недоступна.',

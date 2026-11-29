@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\WorkoutApprovalStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +25,13 @@ class Workout extends Model
         'workout_start',
         'workout_end',
         'cancelled_at',
+        'approval_status',
+        'approved_at',
+    ];
+
+    // Значения по умолчанию для новых моделей: совпадают с DEFAULT в БД.
+    protected $attributes = [
+        'approval_status' => 'approved',
     ];
 
     // обрабатывать как объекты дата и время
@@ -31,7 +39,9 @@ class Workout extends Model
         'workout_start' => 'datetime',
         'workout_end' => 'datetime',
         'cancelled_at' => 'datetime',
+        'approved_at' => 'datetime',
         'price' => 'decimal:2',
+        'approval_status' => WorkoutApprovalStatus::class,
     ];
 
     // тренировка принадлежит тренеру, тренер может иметь много тренировок
@@ -85,6 +95,30 @@ class Workout extends Model
     }
 
     /**
+     * Тренировки, которые тренер не отклонил.
+     */
+    public function scopeNotRejected(Builder $query): void
+    {
+        $query->where('approval_status', '!=', WorkoutApprovalStatus::Rejected);
+    }
+
+    /**
+     * Тренировки, подтверждённые тренером: только их видят посетители.
+     */
+    public function scopeApproved(Builder $query): void
+    {
+        $query->where('approval_status', WorkoutApprovalStatus::Approved);
+    }
+
+    /**
+     * Тренировки, которые занимают тренера, зал и инвентарь.
+     */
+    public function scopeOccupyingResources(Builder $query): void
+    {
+        $query->notCancelled()->notRejected();
+    }
+
+    /**
      * Тренировки, чей временной интервал пересекается с указанным.
      * Смежные интервалы (11:00 после 10:00–11:00) конфликтом не считаются.
      */
@@ -100,6 +134,45 @@ class Workout extends Model
         return $this->cancelled_at !== null;
     }
 
+    public function isPendingApproval(): bool
+    {
+        return $this->approval_status === WorkoutApprovalStatus::Pending;
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->approval_status === WorkoutApprovalStatus::Rejected;
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->approval_status === WorkoutApprovalStatus::Approved;
+    }
+
+    /**
+     * Тренер ещё не ответил на предложение менеджера.
+     */
+    public function needsApproval(): bool
+    {
+        return $this->isPendingApproval() && ! $this->isCancelled();
+    }
+
+    public function approve(): void
+    {
+        $this->update([
+            'approval_status' => WorkoutApprovalStatus::Approved,
+            'approved_at' => now(),
+        ]);
+    }
+
+    public function reject(): void
+    {
+        $this->update([
+            'approval_status' => WorkoutApprovalStatus::Rejected,
+            'approved_at' => null,
+        ]);
+    }
+
     public function hasStarted(): bool
     {
         return $this->workout_start->lessThanOrEqualTo(now());
@@ -111,11 +184,13 @@ class Workout extends Model
     }
 
     /**
-     * Можно ли записаться: тренировка не отменена, ещё не началась.
+     * Можно ли записаться: тренировка не отменена, согласована тренером и ещё не началась.
      */
     public function isBookable(): bool
     {
-        return ! $this->isCancelled() && ! $this->hasStarted();
+        return ! $this->isCancelled()
+            && $this->isApproved()
+            && ! $this->hasStarted();
     }
 
     /**
@@ -133,6 +208,8 @@ class Workout extends Model
     {
         return match (true) {
             $this->isCancelled() => 'Отменена',
+            $this->isRejected() => 'Отклонена тренером',
+            $this->isPendingApproval() => 'Ожидает подтверждения тренером',
             $this->isFinished() => 'Завершена',
             $this->hasStarted() => 'Идёт',
             default => 'Запланирована',

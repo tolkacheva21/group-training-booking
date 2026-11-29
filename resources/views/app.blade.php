@@ -184,6 +184,16 @@
             color: #842d2d;
         }
 
+        .badge-pending {
+            background: #fdf1dc;
+            color: #8a5b12;
+        }
+
+        .badge-rejected {
+            background: #fbeeee;
+            color: #842d2d;
+        }
+
         .muted {
             color: #6b7a70;
             font-size: 14px;

@@ -134,7 +134,7 @@ test('editing a workout into a conflict is rejected', function () {
         ->assertSessionHasErrors('trainer_id');
 });
 
-test('trainer selects date time and room for own workout', function () {
+test('trainer cannot create workout for own schedule', function () {
     $trainer = scheduleUser();
     $room = Room::create(['number' => 7, 'capacity' => 12]);
 
@@ -143,12 +143,9 @@ test('trainer selects date time and room for own workout', function () {
         'workout_start' => now()->addDays(2)->setTime(18, 0)->format('Y-m-d H:i'),
         'workout_end' => now()->addDays(2)->setTime(19, 30)->format('Y-m-d H:i'),
         'price' => 800,
-    ])->assertRedirect(route('workouts.index'));
+    ])->assertForbidden();
 
-    $workout = Workout::sole();
-    expect($workout->trainer_id)->toBe($trainer->id)
-        ->and($workout->room_id)->toBe($room->id)
-        ->and((float) $workout->price)->toBe(800.0);
+    expect(Workout::count())->toBe(0);
 });
 
 test('workout cannot be assigned to a non-existent room', function () {
