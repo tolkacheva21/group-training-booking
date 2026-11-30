@@ -31,8 +31,6 @@ Route::middleware('auth')->group(function () {
     Route::resource('records', RecordController::class)
         ->only(['index', 'create', 'store', 'show', 'destroy']);
     Route::patch('records/{record}/pay', [RecordController::class, 'pay'])->name('records.pay');
-    Route::patch('records/{record}/cancel-payment', [RecordController::class, 'cancelPayment'])
-        ->name('records.cancel-payment');
 });
 
 // Залы и инвентарь: администратор и менеджер

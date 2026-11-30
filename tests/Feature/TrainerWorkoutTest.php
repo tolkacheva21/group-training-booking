@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\WorkoutApprovalStatus;
 use App\Models\Record;
 use App\Models\Role;
 use App\Models\Room;
@@ -38,6 +39,23 @@ test('manager creates a workout for a user with the trainer role', function () {
     ])->assertRedirect(route('workouts.index'));
 
     expect(Workout::sole()->trainer->is($trainer))->toBeTrue();
+});
+
+test('manager sees the trainer refusal in the workout list and details', function () {
+    $trainer = userWithRole('trainer');
+    $workout = workoutFor($trainer);
+    $workout->update(['approval_status' => WorkoutApprovalStatus::Pending]);
+
+    $this->actingAs($trainer)->patch(route('workouts.reject', $workout))->assertRedirect();
+
+    $this->actingAs(userWithRole('manager'))->get(route('workouts.index'))
+        ->assertOk()
+        ->assertSee('Отклонена тренером');
+
+    $this->get(route('workouts.show', $workout))
+        ->assertOk()
+        ->assertSee('badge-rejected', false)
+        ->assertSee('Отклонена тренером');
 });
 
 test('workout cannot be assigned to a user without the trainer role', function () {

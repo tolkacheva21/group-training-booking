@@ -12,6 +12,7 @@ use App\Services\WorkoutSchedule;
 use App\Support\DisplayTime;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -55,15 +56,18 @@ class WorkoutController extends Controller
         $data = $request->validate($this->rules(), $this->messages());
 
         $data = $this->normalize($data, $request);
+        $inventory = array_filter(Arr::pull($data, 'inventory', []), fn ($quantity) => $quantity !== null);
 
-        DB::transaction(function () use ($data) {
+        DB::transaction(function () use ($data, $inventory) {
+            $this->ensureInventoryAvailable($data, $inventory);
             $this->ensureScheduleAvailable($data);
-            $this->ensureInventoryAvailable($data);
 
-            Workout::create($data + [
+            $workout = Workout::create($data + [
                 'approval_status' => WorkoutApprovalStatus::Pending,
                 'approved_at' => null,
             ]);
+
+            $workout->inventories()->sync(array_map(fn ($quantity) => ['quantity' => (int) $quantity], $inventory));
         });
 
         return redirect()->route('workouts.index')
@@ -136,7 +140,7 @@ class WorkoutController extends Controller
     {
         Gate::authorize('view', $workout);
 
-        $workout->load(['trainer', 'room', 'inventory', 'records.user', 'records.status']);
+        $workout->load(['trainer', 'room', 'inventories', 'records.user', 'records.status']);
 
         return view('workouts.show', compact('workout'));
     }
@@ -157,10 +161,12 @@ class WorkoutController extends Controller
         $data = $request->validate($this->rules(), $this->messages());
 
         $data = $this->normalize($data, $request, $workout);
+        $inventory = array_filter(Arr::pull($data, 'inventory', []), fn ($quantity) => $quantity !== null);
 
-        DB::transaction(function () use ($workout, $data) {
+        DB::transaction(function () use ($workout, $data, $inventory) {
             $currentWorkout = Workout::whereKey($workout->id)->lockForUpdate()->firstOrFail();
 
+            $this->ensureInventoryAvailable($data, $inventory, $currentWorkout->id);
             $this->ensureScheduleAvailable($data, $currentWorkout->id);
 
             $room = Room::findOrFail($data['room_id']);
@@ -173,8 +179,6 @@ class WorkoutController extends Controller
                         .'для уже подтверждённых участников.',
                 ]);
             }
-
-            $this->ensureInventoryAvailable($data, $currentWorkout->id);
 
             $needsReapproval = Gate::allows('manage', Workout::class)
                 && ($this->needsReapproval($currentWorkout, $data) || $currentWorkout->isRejected());
@@ -190,6 +194,7 @@ class WorkoutController extends Controller
             }
 
             $currentWorkout->save();
+            $currentWorkout->inventories()->sync(array_map(fn ($quantity) => ['quantity' => (int) $quantity], $inventory));
         });
 
         return redirect()->route('workouts.index')
@@ -223,6 +228,7 @@ class WorkoutController extends Controller
             'trainers' => $trainers,
             'rooms' => Room::orderBy('number')->get(),
             'inventories' => Inventory::orderBy('name')->get(),
+            'inventoryQuantities' => $workout?->inventories->pluck('pivot.quantity', 'id')->all() ?? [],
         ];
     }
 
@@ -255,11 +261,6 @@ class WorkoutController extends Controller
 
         $data['price'] = $data['price'] ?? $workout?->price ?? 0;
 
-        if (empty($data['inventory_id'])) {
-            $data['inventory_id'] = null;
-            $data['inventory_quantity'] = null;
-        }
-
         return $data;
     }
 
@@ -284,26 +285,30 @@ class WorkoutController extends Controller
      * с учётом других тренировок, пересекающихся с ней по времени.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<int|string, int|string>  $quantities
      */
-    private function ensureInventoryAvailable(array $data, ?int $exceptWorkoutId = null): void
+    private function ensureInventoryAvailable(array $data, array $quantities, ?int $exceptWorkoutId = null): void
     {
-        if (empty($data['inventory_id'])) {
-            return;
-        }
+        $items = Inventory::whereKey(array_keys($quantities))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-        $inventory = Inventory::whereKey($data['inventory_id'])->lockForUpdate()->firstOrFail();
+        $start = Carbon::parse($data['workout_start']);
+        $end = Carbon::parse($data['workout_end']);
 
-        $available = $inventory->availableBetween(
-            Carbon::parse($data['workout_start']),
-            Carbon::parse($data['workout_end']),
-            $exceptWorkoutId,
-        );
+        foreach ($quantities as $id => $quantity) {
+            $item = $items->get($id);
 
-        if ($data['inventory_quantity'] > $available) {
-            throw ValidationException::withMessages([
-                'inventory_quantity' => "Недостаточно инвентаря «{$inventory->name}»: "
-                    ."на это время свободно {$available} из {$inventory->quantity}.",
-            ]);
+            if (! $item) {
+                throw ValidationException::withMessages(['inventory' => 'Выбранный инвентарь не найден.']);
+            }
+
+            $available = $item->availableBetween($start, $end, $exceptWorkoutId);
+
+            if ($quantity > $available) {
+                throw ValidationException::withMessages([
+                    "inventory.{$id}" => "Недостаточно инвентаря «{$item->name}»: "
+                        ."на это время свободно {$available} из {$item->quantity}.",
+                ]);
+            }
         }
     }
 
@@ -324,8 +329,8 @@ class WorkoutController extends Controller
             'workout_start' => ['required', 'date'],
             'workout_end' => ['required', 'date', 'after:workout_start'],
             'price' => ['nullable', 'numeric', 'min:0'],
-            'inventory_id' => ['nullable', 'integer', 'exists:inventories,id'],
-            'inventory_quantity' => ['nullable', 'required_with:inventory_id', 'integer', 'min:1'],
+            'inventory' => ['sometimes', 'array'],
+            'inventory.*' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
@@ -344,9 +349,8 @@ class WorkoutController extends Controller
             'workout_end.after' => 'Окончание должно быть позже начала.',
             'price.numeric' => 'Стоимость должна быть числом.',
             'price.min' => 'Стоимость не может быть отрицательной.',
-            'inventory_id.exists' => 'Выбранный инвентарь не найден.',
-            'inventory_quantity.required_with' => 'Укажите количество инвентаря.',
-            'inventory_quantity.min' => 'Количество инвентаря должно быть не меньше 1.',
+            'inventory.*.integer' => 'Укажите целое количество инвентаря.',
+            'inventory.*.min' => 'Количество инвентаря должно быть не меньше 1.',
         ];
     }
 

@@ -116,18 +116,6 @@ class RecordController extends Controller
     }
 
     /**
-     * Имитация отмены/неуспешной оплаты.
-     */
-    public function cancelPayment(Record $record): RedirectResponse
-    {
-        Gate::authorize('pay', $record);
-
-        $this->payments->cancel($record);
-
-        return back()->with('success', 'Оплата отменена. Запись осталась неоплаченной.');
-    }
-
-    /**
      * Менеджер подтверждает запись, если в зале остались места.
      */
     public function confirm(Record $record): RedirectResponse
@@ -201,15 +189,26 @@ class RecordController extends Controller
     {
         Gate::authorize('delete', $record);
 
-        DB::transaction(function () use ($record) {
+        $refunded = DB::transaction(function () use ($record) {
             $workout = Workout::lockForUpdate()->findOrFail($record->workout_id);
+            $currentRecord = Record::with('status')->lockForUpdate()->findOrFail($record->id);
+            Gate::authorize('delete', $currentRecord);
 
-            $record->delete();
+            $refunded = $currentRecord->isPaid();
+
+            if ($refunded) {
+                $this->payments->refundDeletedBooking($currentRecord);
+            }
+
+            $currentRecord->delete();
 
             $workout->current_participants = $workout->occupyingRecords()->count();
             $workout->save();
+
+            return $refunded;
         });
 
-        return redirect()->route('records.index');
+        return redirect()->route('records.index')
+            ->with('success', $refunded ? 'Запись и оплата отменены.' : 'Запись отменена.');
     }
 }

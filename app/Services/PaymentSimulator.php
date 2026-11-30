@@ -62,28 +62,14 @@ class PaymentSimulator
     }
 
     /**
-     * Имитирует отмену/неуспешное завершение оплаты. Оплаченную запись так отменить нельзя.
-     *
-     * @throws ValidationException
+     * Сохраняет имитацию возврата перед удалением оплаченной записи.
      */
-    public function cancel(Record $record): Record
+    public function refundDeletedBooking(Record $record): void
     {
-        return DB::transaction(function () use ($record) {
-            /** @var Record $locked */
-            $locked = Record::lockForUpdate()->findOrFail($record->id);
-
-            if ($locked->isPaid()) {
-                throw ValidationException::withMessages([
-                    'payment' => 'Оплата уже прошла, отменить её нельзя. Отмените саму запись.',
-                ]);
-            }
-
-            $locked->update([
-                'payment_status' => PaymentStatus::Cancelled,
-                'paid_at' => null,
-            ]);
-
-            return $locked;
-        });
+        DB::table('payment_refunds')->insert([
+            'record_id' => $record->id,
+            'amount' => $record->amount,
+            'refunded_at' => now(),
+        ]);
     }
 }

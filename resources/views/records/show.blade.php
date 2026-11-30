@@ -63,19 +63,6 @@
 
                         <button type="submit">Оплатить</button>
                     </form>
-
-                    <form class="inline"
-                          action="{{ route('records.cancel-payment', $record) }}"
-                          method="POST">
-                        @csrf
-                        @method('PATCH')
-
-                        <button class="button-danger"
-                                type="submit"
-                                onclick="return confirm('Отменить оплату?')">
-                            Отменить оплату
-                        </button>
-                    </form>
                 @endif
             @endcan
 

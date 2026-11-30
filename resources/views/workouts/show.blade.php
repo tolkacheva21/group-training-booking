@@ -13,7 +13,12 @@
             @endcan
         </div>
 
-        <p>Статус: {{ $workout->statusLabel() }}</p>
+        <p>
+            Статус:
+            <span @class(['badge', 'badge-rejected' => $workout->isRejected(), 'badge-pending' => $workout->needsApproval()])>
+                {{ $workout->statusLabel() }}
+            </span>
+        </p>
 
         @if ($workout->needsApproval() && auth()->user()->can('approve', $workout))
             <div class="flash">
@@ -52,14 +57,16 @@
 
         <p>Стоимость: {{ number_format((float) $workout->price, 2, ',', ' ') }} ₽</p>
 
-        <p>
-            Инвентарь:
-            @if ($workout->inventory)
-                {{ $workout->inventory->name }} — {{ $workout->inventory_quantity }} шт.
-            @else
-                не нужен
-            @endif
-        </p>
+        @if ($workout->inventories->isEmpty())
+            <p>Инвентарь: не нужен</p>
+        @else
+            <p>Инвентарь:</p>
+            <ul class="inventory-usage">
+                @foreach ($workout->inventories as $inventory)
+                    <li>{{ $inventory->name }} — {{ $inventory->pivot->quantity }} шт.</li>
+                @endforeach
+            </ul>
+        @endif
 
         <p>
             Начало:

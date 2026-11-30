@@ -81,10 +81,6 @@
     </style>
 
     <div class="records-grid">
-        @if (session('success'))
-            <div class="flash">{{ session('success') }}</div>
-        @endif
-
         @if ($canBook)
             <div class="card">
                 <div class="top-line">

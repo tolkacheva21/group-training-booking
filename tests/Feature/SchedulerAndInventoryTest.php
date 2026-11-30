@@ -96,14 +96,13 @@ test('inventory is occupied only during its workout interval', function () {
     $room = Room::create(['number' => 1, 'capacity' => 10]);
     $trainer = schedulerUser('trainer');
 
-    Workout::create([
+    $workout = Workout::create([
         'trainer_id' => $trainer->id,
         'room_id' => $room->id,
-        'inventory_id' => $inventory->id,
-        'inventory_quantity' => 6,
         'workout_start' => now()->subHour(),
         'workout_end' => now()->addHour(),
     ]);
+    $workout->inventories()->attach($inventory->id, ['quantity' => 6]);
 
     // сейчас тренировка идёт — инвентарь занят
     expect($inventory->occupiedNow())->toBe(6)
@@ -120,15 +119,14 @@ test('cancelled workout does not occupy inventory', function () {
     $inventory = Inventory::factory()->create(['quantity' => 5]);
     $room = Room::create(['number' => 1, 'capacity' => 10]);
 
-    Workout::create([
+    $workout = Workout::create([
         'trainer_id' => schedulerUser('trainer')->id,
         'room_id' => $room->id,
-        'inventory_id' => $inventory->id,
-        'inventory_quantity' => 5,
         'workout_start' => now()->subHour(),
         'workout_end' => now()->addHour(),
         'cancelled_at' => now(),
     ]);
+    $workout->inventories()->attach($inventory->id, ['quantity' => 5]);
 
     expect($inventory->occupiedNow())->toBe(0)
         ->and($inventory->availableNow())->toBe(5);
@@ -138,19 +136,19 @@ test('inventory page shows occupied and free amounts', function () {
     $inventory = Inventory::factory()->create(['name' => 'Коврики', 'quantity' => 10]);
     $room = Room::create(['number' => 1, 'capacity' => 10]);
 
-    Workout::create([
+    $workout = Workout::create([
         'trainer_id' => schedulerUser('trainer')->id,
         'room_id' => $room->id,
-        'inventory_id' => $inventory->id,
-        'inventory_quantity' => 4,
         'workout_start' => now()->subHour(),
         'workout_end' => now()->addHour(),
     ]);
+    $workout->inventories()->attach($inventory->id, ['quantity' => 4]);
 
     $manager = schedulerUser('manager');
 
     $this->actingAs($manager)->get(route('inventories.index'))
         ->assertOk()
         ->assertSee('Коврики')
+        ->assertSee('— 4 шт.')
         ->assertSee('Свободно сейчас');
 });

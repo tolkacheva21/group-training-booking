@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Workout extends Model
@@ -19,8 +20,6 @@ class Workout extends Model
     protected $fillable = [
         'trainer_id',
         'room_id',
-        'inventory_id',
-        'inventory_quantity',
         'price',
         'workout_start',
         'workout_end',
@@ -56,10 +55,10 @@ class Workout extends Model
         return $this->belongsTo(Room::class);
     }
 
-    // тренировка может использовать инвентарь
-    public function inventory(): BelongsTo
+    /** @return BelongsToMany<Inventory, $this> */
+    public function inventories(): BelongsToMany
     {
-        return $this->belongsTo(Inventory::class);
+        return $this->belongsToMany(Inventory::class)->withPivot('quantity');
     }
 
     // тренировка может иметь много записей

@@ -42,7 +42,7 @@
                                         <li>
                                             {{ \App\Support\DisplayTime::toLocal($workout->workout_start)->format('d.m.Y H:i') }}
                                             — {{ \App\Support\DisplayTime::toLocal($workout->workout_end)->format('H:i') }}
-                                            — {{ $workout->inventory_quantity }} шт.
+                                            — {{ $workout->pivot->quantity }} шт.
                                             (зал №{{ $workout->room->number }}, {{ $workout->trainer->name }})
                                         </li>
                                     @endforeach

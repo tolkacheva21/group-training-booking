@@ -80,14 +80,29 @@ test('paid record cannot be paid again', function () {
     expect($record->fresh()->paid_at->equalTo($paidAt))->toBeTrue();
 });
 
-test('unpaid payment can be cancelled and record stays unpaid', function () {
+test('cancelling a paid booking refunds the original amount and frees the place', function () {
     $workout = paymentWorkout();
     $user = paymentUser();
-    $record = paymentRecord($workout, $user);
+    $record = paymentRecord($workout, $user, Status::Confirmed);
+    $workout->current_participants = 1;
+    $workout->save();
 
-    $this->actingAs($user)->patch(route('records.cancel-payment', $record))->assertRedirect();
+    $this->actingAs($user)->get(route('records.show', $record))
+        ->assertOk()
+        ->assertSee('Оплатить')
+        ->assertDontSee('Отменить оплату');
 
-    expect($record->fresh()->payment_status)->toBe(PaymentStatus::Cancelled);
+    $this->patch(route('records.show', $record).'/cancel-payment')->assertNotFound();
+    $this->patch(route('records.pay', $record))->assertSessionHasNoErrors();
+    $workout->update(['price' => 1600]);
+
+    $this->delete(route('records.destroy', $record))
+        ->assertRedirect(route('records.index'))
+        ->assertSessionHas('success', 'Запись и оплата отменены.');
+
+    $this->assertModelMissing($record);
+    $this->assertDatabaseHas('payment_refunds', ['record_id' => $record->id, 'amount' => 1500]);
+    expect($workout->fresh()->current_participants)->toBe(0);
 });
 
 test('user cannot pay for another user record', function () {

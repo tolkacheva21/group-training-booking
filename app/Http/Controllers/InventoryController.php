@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Inventory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -43,33 +44,42 @@ class InventoryController extends Controller
     {
         $data = $request->validate($this->rules($inventory), $this->messages());
 
-        // Максимум одновременно занятого инвентаря на будущих тренировках
-        $maxOccupied = $inventory->workouts()
-            ->occupyingResources()
-            ->where('workout_end', '>', now())
-            ->get()
-            ->map(fn ($workout) => $inventory->occupiedBetween($workout->workout_start, $workout->workout_end))
-            ->max() ?? 0;
+        DB::transaction(function () use ($inventory, $data) {
+            $currentInventory = Inventory::whereKey($inventory->id)->lockForUpdate()->firstOrFail();
 
-        if ($data['quantity'] < $maxOccupied) {
-            throw ValidationException::withMessages([
-                'quantity' => "Нельзя указать меньше {$maxOccupied}: столько занято на предстоящих тренировках.",
-            ]);
-        }
+            // Максимум одновременно занятого инвентаря на будущих тренировках
+            $maxOccupied = $currentInventory->workouts()
+                ->occupyingResources()
+                ->where('workout_end', '>', now())
+                ->get()
+                ->map(fn ($workout) => $currentInventory->occupiedBetween($workout->workout_start, $workout->workout_end))
+                ->max() ?? 0;
 
-        $inventory->update($data);
+            if ($data['quantity'] < $maxOccupied) {
+                throw ValidationException::withMessages([
+                    'quantity' => "Нельзя указать меньше {$maxOccupied}: столько занято на предстоящих тренировках.",
+                ]);
+            }
+
+            $currentInventory->update($data);
+        });
 
         return redirect()->route('inventories.index')->with('success', 'Инвентарь изменён');
     }
 
     public function destroy(Inventory $inventory): RedirectResponse
     {
-        if ($inventory->workouts()->occupyingResources()->where('workout_end', '>', now())->exists()) {
-            return redirect()->route('inventories.index')
-                ->withErrors(['inventory' => "Инвентарь «{$inventory->name}» назначен на предстоящие тренировки."]);
-        }
+        DB::transaction(function () use ($inventory) {
+            $currentInventory = Inventory::whereKey($inventory->id)->lockForUpdate()->firstOrFail();
 
-        $inventory->delete();
+            if ($currentInventory->workouts()->occupyingResources()->where('workout_end', '>', now())->exists()) {
+                throw ValidationException::withMessages([
+                    'inventory' => "Инвентарь «{$currentInventory->name}» назначен на предстоящие тренировки.",
+                ])->redirectTo(route('inventories.index'));
+            }
+
+            $currentInventory->delete();
+        });
 
         return redirect()->route('inventories.index')->with('success', 'Инвентарь удалён');
     }

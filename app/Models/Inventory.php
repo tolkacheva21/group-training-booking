@@ -7,7 +7,7 @@ use Database\Factories\InventoryFactory;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Inventory extends Model
 {
@@ -18,10 +18,10 @@ class Inventory extends Model
 
     protected $fillable = ['name', 'quantity'];
 
-    // Инвентарь может быть выдан на несколько тренировок
-    public function workouts(): HasMany
+    /** @return BelongsToMany<Workout, $this> */
+    public function workouts(): BelongsToMany
     {
-        return $this->hasMany(Workout::class);
+        return $this->belongsToMany(Workout::class)->withPivot('quantity');
     }
 
     /**
@@ -35,7 +35,7 @@ class Inventory extends Model
             ->where('workout_start', '<', $end)
             ->where('workout_end', '>', $start)
             ->when($exceptWorkoutId, fn ($query) => $query->whereKeyNot($exceptWorkoutId))
-            ->sum('inventory_quantity');
+            ->sum('inventory_workout.quantity');
     }
 
     /**
@@ -74,8 +74,7 @@ class Inventory extends Model
             return $this->workouts
                 ->filter(fn (Workout $workout) => ! $workout->isCancelled()
                     && ! $workout->isRejected()
-                    && $workout->workout_end->greaterThan(now())
-                    && (int) $workout->inventory_quantity > 0)
+                    && $workout->workout_end->greaterThan(now()))
                 ->sortBy('workout_start')
                 ->values();
         }
@@ -83,7 +82,6 @@ class Inventory extends Model
         return $this->workouts()
             ->occupyingResources()
             ->where('workout_end', '>', now())
-            ->where('inventory_quantity', '>', 0)
             ->orderBy('workout_start')
             ->get();
     }

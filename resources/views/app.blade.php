@@ -205,6 +205,31 @@
             font-size: 14px;
         }
 
+        .workout-inventory {
+            margin: 20px 0;
+        }
+
+        .workout-inventory-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 0 12px;
+            margin-bottom: 12px;
+        }
+
+        .workout-inventory-row select {
+            width: 100%;
+        }
+
+        .workout-inventory-row input {
+            max-width: 120px;
+        }
+
+        .workout-inventory button:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+
         .workout-row {
             display: flex;
             justify-content: space-between;

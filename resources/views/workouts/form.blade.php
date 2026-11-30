@@ -1,6 +1,15 @@
 @php
     $canManage = auth()->user()->can('manage', App\Models\Workout::class);
     $currentTrainerId = old('trainer_id', $workout->trainer_id ?? auth()->id());
+    $submittedInventory = (array) old('inventory', old('inventory_form') ? [] : $inventoryQuantities);
+    $inventoryRows = $inventories
+        ->filter(fn ($item) => array_key_exists($item->id, $submittedInventory))
+        ->values()
+        ->map(fn ($item, $key) => [
+            'key' => $key,
+            'inventoryId' => (string) $item->id,
+            'quantity' => is_scalar($submittedInventory[$item->id]) ? $submittedInventory[$item->id] : '',
+        ])->all();
 @endphp
 
 @if ($canManage && isset($workout))
@@ -74,28 +83,60 @@
     value="{{ old('price', $workout->price ?? 0) }}"
 >
 
-<label for="inventory_id">Инвентарь</label>
+<fieldset class="workout-inventory" x-data="{
+    rows: @js($inventoryRows),
+    nextKey: {{ count($inventoryRows) }},
+    addRow() {
+        this.rows.push({ key: this.nextKey++, inventoryId: '', quantity: '' });
+        this.$nextTick(() => this.$refs.inventoryRows.lastElementChild.querySelector('select').focus());
+    },
+}">
+    <legend>Инвентарь</legend>
+    <input type="hidden" name="inventory_form" value="1">
 
-<select id="inventory_id" name="inventory_id">
-    <option value="">Без инвентаря</option>
+    @if ($inventories->isEmpty())
+        <p class="muted">Инвентарь пока не добавлен.</p>
+    @else
+        <div x-ref="inventoryRows">
+            <template x-for="row in rows" :key="row.key">
+                <div class="workout-inventory-row">
+                    <div>
+                        <label :for="'inventory-item-' + row.key">Вид инвентаря</label>
+                        <select :id="'inventory-item-' + row.key" x-model="row.inventoryId" required>
+                            <option value="" disabled>Выберите инвентарь</option>
+                            @foreach ($inventories as $inventory)
+                                <option value="{{ $inventory->id }}"
+                                        :disabled="rows.some(item => item.key !== row.key && item.inventoryId === '{{ $inventory->id }}')">
+                                    {{ $inventory->name }} — всего {{ $inventory->quantity }} шт.
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
 
-    @foreach ($inventories as $inventory)
-        <option value="{{ $inventory->id }}"
-            @selected(old('inventory_id', $workout->inventory_id ?? '') == $inventory->id)>
-            {{ $inventory->name }} — всего {{ $inventory->quantity }} шт.
-        </option>
-    @endforeach
-</select>
+                    <div>
+                        <label :for="'inventory-quantity-' + row.key">Количество</label>
+                        <input :id="'inventory-quantity-' + row.key"
+                               :name="row.inventoryId ? 'inventory[' + row.inventoryId + ']' : null"
+                               x-model="row.quantity"
+                               type="number"
+                               min="1"
+                               step="1"
+                               required>
+                    </div>
 
-<label for="inventory_quantity">Количество инвентаря</label>
+                    <button type="button" class="button-danger"
+                            x-on:click="rows = rows.filter(item => item.key !== row.key)">
+                        Убрать
+                    </button>
+                </div>
+            </template>
+        </div>
 
-<input
-    id="inventory_quantity"
-    type="number"
-    name="inventory_quantity"
-    min="1"
-    value="{{ old('inventory_quantity', $workout->inventory_quantity ?? '') }}"
->
+        <button type="button" x-on:click="addRow()" :disabled="rows.length >= {{ $inventories->count() }}">
+            Добавить инвентарь
+        </button>
+    @endif
+</fieldset>
 
 <div class="form-actions">
     <button type="submit">Сохранить</button>
