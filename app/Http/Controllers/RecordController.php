@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Enums\PaymentStatus;
 use App\Models\Record;
 use App\Models\Status;
+use App\Models\User;
 use App\Models\Workout;
 use App\Services\BookingService;
 use App\Services\PaymentSimulator;
+use App\Support\DisplayTime;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -46,23 +49,46 @@ class RecordController extends Controller
             ->latest('id')
             ->get();
 
-        // Доступные для записи тренировки видит только посетитель
-        $workouts = $canBook
-            ? Workout::with(['trainer', 'room'])
+        $filters = [];
+        $trainers = collect();
+        $workouts = collect();
+
+        if ($canBook) {
+            $filters = $request->validate([
+                'trainer_id' => ['nullable', 'integer', 'exists:users,id'],
+                'date_from' => ['nullable', 'date_format:Y-m-d'],
+                'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
+                'price_min' => ['nullable', 'numeric', 'min:0'],
+                'price_max' => ['nullable', 'numeric', 'min:0', ...($request->filled('price_min') ? ['gte:price_min'] : [])],
+            ], [], [
+                'trainer_id' => 'тренер',
+                'date_from' => 'дата начала поиска',
+                'date_to' => 'дата окончания поиска',
+                'price_min' => 'минимальная цена',
+                'price_max' => 'максимальная цена',
+            ]);
+
+            $available = Workout::query()->approved()->notCancelled()->where('workout_start', '>', now());
+            $trainers = User::whereIn('id', (clone $available)->select('trainer_id'))->orderBy('name')->get();
+
+            $workouts = $available->with(['trainer', 'room'])
                 ->withCount('bookedRecords as booked_count')
-                ->approved()
-                ->notCancelled()
-                ->where('workout_start', '>', now())
+                ->when(isset($filters['trainer_id']), fn ($query) => $query->where('trainer_id', $filters['trainer_id']))
+                ->when(isset($filters['date_from']), fn ($query) => $query->where('workout_start', '>=', DisplayTime::toUtc($filters['date_from'])))
+                ->when(isset($filters['date_to']), fn ($query) => $query->where('workout_start', '<', CarbonImmutable::parse($filters['date_to'], DisplayTime::timezone())->addDay()->utc()))
+                ->when(isset($filters['price_min']), fn ($query) => $query->where('price', '>=', $filters['price_min']))
+                ->when(isset($filters['price_max']), fn ($query) => $query->where('price', '<=', $filters['price_max']))
                 ->orderBy('workout_start')
-                ->get()
-            : collect();
+                ->get();
+        }
 
         // Для каждой тренировки — запись текущего пользователя, чтобы показать статус
         $userRecords = $records
             ->where('user_id', $user->id)
+            ->filter(fn (Record $record) => $record->reservesSeat())
             ->keyBy('workout_id');
 
-        return view('records.index', compact('records', 'workouts', 'userRecords', 'canBook'));
+        return view('records.index', compact('records', 'workouts', 'userRecords', 'canBook', 'filters', 'trainers'));
     }
 
     /**
@@ -164,6 +190,8 @@ class RecordController extends Controller
 
         DB::transaction(function () use ($record) {
             $workout = Workout::lockForUpdate()->findOrFail($record->workout_id);
+            $record = Record::with('status')->lockForUpdate()->findOrFail($record->id);
+            Gate::authorize('reject', $record);
 
             if ($workout->workout_end->lessThanOrEqualTo(now())) {
                 throw ValidationException::withMessages([
@@ -185,11 +213,29 @@ class RecordController extends Controller
         return back();
     }
 
-    public function destroy(Record $record): RedirectResponse
+    public function markAttendance(Request $request, Record $record): RedirectResponse
+    {
+        Gate::authorize('markAttendance', $record);
+        $data = $request->validate(['attendance' => ['present', 'nullable', 'in:present,absent']]);
+
+        DB::transaction(function () use ($record, $data) {
+            $workout = Workout::whereKey($record->workout_id)->lockForUpdate()->firstOrFail();
+            $currentRecord = Record::with('status')->whereKey($record->id)->lockForUpdate()->firstOrFail();
+            $currentRecord->setRelation('workout', $workout);
+            Gate::authorize('markAttendance', $currentRecord);
+
+            $currentRecord->attendance = $data['attendance'];
+            $currentRecord->save();
+        });
+
+        return back()->with('success', 'Посещаемость сохранена.');
+    }
+
+    public function destroy(Request $request, Record $record): RedirectResponse
     {
         Gate::authorize('delete', $record);
 
-        $refunded = DB::transaction(function () use ($record) {
+        $refunded = DB::transaction(function () use ($request, $record) {
             $workout = Workout::lockForUpdate()->findOrFail($record->workout_id);
             $currentRecord = Record::with('status')->lockForUpdate()->findOrFail($record->id);
             Gate::authorize('delete', $currentRecord);
@@ -199,6 +245,13 @@ class RecordController extends Controller
             if ($refunded) {
                 $this->payments->refundDeletedBooking($currentRecord);
             }
+
+            DB::table('booking_cancellations')->insert([
+                'record_id' => $currentRecord->id,
+                'workout_id' => $currentRecord->workout_id,
+                'user_id' => $currentRecord->user_id,
+                'cancelled_by_visitor' => $request->user()->id === $currentRecord->user_id && $currentRecord->reservesSeat(),
+            ]);
 
             $currentRecord->delete();
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\PaymentStatus;
 use App\Models\Record;
+use App\Models\Room;
 use App\Models\Status;
 use App\Models\User;
 use App\Models\Workout;
@@ -32,7 +33,8 @@ class BookingService
         }
 
         $record = DB::transaction(function () use ($user, $workoutId) {
-            $workout = Workout::with('room')->lockForUpdate()->findOrFail($workoutId);
+            $workout = Workout::lockForUpdate()->findOrFail($workoutId);
+            $workout->setRelation('room', Room::whereKey($workout->room_id)->lockForUpdate()->firstOrFail());
 
             $this->ensureBookable($workout);
 
@@ -42,10 +44,7 @@ class BookingService
                 ]);
             }
 
-            $alreadyExists = Record::where('workout_id', $workout->id)
-                ->where('user_id', $user->id)
-                ->whereHas('status', fn ($query) => $query->whereIn('name', [Status::Pending, Status::Confirmed, Status::Completed]))
-                ->exists();
+            $alreadyExists = $workout->bookedRecords()->where('user_id', $user->id)->exists();
 
             if ($alreadyExists) {
                 throw ValidationException::withMessages([
@@ -53,13 +52,13 @@ class BookingService
                 ]);
             }
 
-            if ($workout->bookedRecords()->count() >= $workout->room->capacity) {
+            if ($workout->availableSeats() < 1) {
                 throw ValidationException::withMessages([
                     'workout_id' => 'На тренировке нет свободных мест.',
                 ]);
             }
 
-            // Новая запись ждёт подтверждения менеджером и место пока не занимает
+            // Ожидающая запись сразу резервирует место.
             return Record::create([
                 'workout_id' => $workout->id,
                 'user_id' => $user->id,
@@ -67,7 +66,7 @@ class BookingService
                 'payment_status' => PaymentStatus::Unpaid,
                 'amount' => $workout->price,
             ]);
-        });
+        }, 3);
 
         return $record;
     }

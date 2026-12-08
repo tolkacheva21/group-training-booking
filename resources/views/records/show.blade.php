@@ -42,6 +42,8 @@
         </p>
 
         <div class="form-actions">
+            @include('records.attendance')
+
             @can('view', $record->workout)
                 <a class="button"
                    href="{{ route('workouts.show', $record->workout) }}">

@@ -95,6 +95,7 @@
                         <th>Телефон</th>
                         <th>Статус</th>
                         <th>Оплата</th>
+                        <th>Посещаемость</th>
                         <th>Действие</th>
                     </tr>
                 </thead>
@@ -111,6 +112,10 @@
                             <td>{{ $record->status->title }}</td>
 
                             <td>{{ $record->paymentLabel() }}</td>
+
+                            <td>
+                                @include('records.attendance', ['showAttendanceStatus' => true])
+                            </td>
 
                             <td>
                                 <a class="button"
@@ -147,7 +152,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6">
+                            <td colspan="7">
                                 На тренировку пока никто не записан.
                             </td>
                         </tr>

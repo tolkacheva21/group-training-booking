@@ -7,6 +7,7 @@
         'inventories' => 'Инвентарь',
         'workouts' => 'Тренировки',
         'records' => 'Записи',
+        'statistics' => 'Статистика',
     ])->filter(function (string $title, string $routeName) use ($currentRole): bool {
         $roleMiddleware = collect(Route::getRoutes()->getByName($routeName.'.index')?->gatherMiddleware() ?? [])
             ->first(fn ($middleware) => is_string($middleware) && str_starts_with($middleware, 'role:'));

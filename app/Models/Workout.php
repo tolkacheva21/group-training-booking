@@ -81,7 +81,7 @@ class Workout extends Model
     {
         return $this->records()->whereHas(
             'status',
-            fn ($query) => $query->whereIn('name', [Status::Pending, Status::Confirmed, Status::Completed])
+            fn ($query) => $query->whereIn('name', Status::Reserving)
         );
     }
 

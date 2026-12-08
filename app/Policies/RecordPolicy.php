@@ -68,4 +68,18 @@ class RecordPolicy
     {
         return $record->user_id === $user->id;
     }
+
+    public function viewAttendanceControls(User $user, Record $record): bool
+    {
+        return $user->role?->name === 'trainer'
+            && $record->workout->trainer_id === $user->id
+            && ! $record->workout->isCancelled()
+            && $record->workout->isApproved()
+            && $record->reservesSeat();
+    }
+
+    public function markAttendance(User $user, Record $record): bool
+    {
+        return $this->viewAttendanceControls($user, $record) && $record->workout->hasStarted();
+    }
 }

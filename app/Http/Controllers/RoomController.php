@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Room;
+use App\Models\Workout;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class RoomController extends Controller
@@ -49,7 +52,19 @@ class RoomController extends Controller
             'capacity' => ['sometimes', 'integer'],
         ]);
 
-        $room -> update($roomValid);
+        DB::transaction(function () use ($room, $roomValid) {
+            $currentRoom = Room::whereKey($room->id)->lockForUpdate()->firstOrFail();
+            if (isset($roomValid['capacity']) && $roomValid['capacity'] < $currentRoom->capacity
+                && Workout::occupyingResources()->where('room_id', $currentRoom->id)
+                    ->where('workout_end', '>', now())
+                    ->has('bookedRecords', '>', $roomValid['capacity'])->exists()) {
+                throw ValidationException::withMessages([
+                    'capacity' => 'На предстоящих тренировках уже забронировано больше мест.',
+                ]);
+            }
+
+            $currentRoom->update($roomValid);
+        });
 
         return redirect() -> route('rooms.index') -> with('success','Данные комнаты успешно изменены');
     }

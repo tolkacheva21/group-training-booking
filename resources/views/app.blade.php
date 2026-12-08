@@ -95,6 +95,11 @@
             background: #ad4444;
         }
 
+        button[name="attendance"]:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+
         .inline {
             display: inline;
         }

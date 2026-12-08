@@ -15,6 +15,8 @@ class Status extends Model
 
     public const Rejected = 'rejected';
 
+    public const Reserving = [self::Pending, self::Confirmed, self::Completed];
+
     public $timestamps = false;
 
     protected $fillable = ['name', 'title'];

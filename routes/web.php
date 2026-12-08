@@ -4,6 +4,7 @@ use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RecordController;
 use App\Http\Controllers\RoomController;
+use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WorkoutController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,7 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'role:admin,manager'])->group(function () {
     Route::resource('rooms', RoomController::class);
     Route::resource('inventories', InventoryController::class)->except(['show']);
+    Route::get('statistics', StatisticsController::class)->name('statistics.index');
 });
 
 // Создание и управление тренировками: только администратор и менеджер.
@@ -53,6 +55,10 @@ Route::middleware(['auth', 'role:admin,manager,trainer'])->group(function () {
     Route::patch('workouts/{workout}/reject', [WorkoutController::class, 'reject'])
         ->name('workouts.reject');
 });
+
+Route::patch('records/{record}/attendance', [RecordController::class, 'markAttendance'])
+    ->middleware(['auth', 'role:trainer'])
+    ->name('records.attendance');
 
 // Подтверждение и отклонение записей: администратор и менеджер
 Route::middleware(['auth', 'role:admin,manager'])->group(function () {

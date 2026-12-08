@@ -55,6 +55,11 @@ class Record extends Model
         return $this->status?->name === $name;
     }
 
+    public function reservesSeat(): bool
+    {
+        return in_array($this->status?->name, Status::Reserving, true);
+    }
+
     public function isPaid(): bool
     {
         return $this->payment_status === PaymentStatus::Paid;

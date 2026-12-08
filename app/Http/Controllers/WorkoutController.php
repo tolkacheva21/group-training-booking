@@ -165,18 +165,16 @@ class WorkoutController extends Controller
 
         DB::transaction(function () use ($workout, $data, $inventory) {
             $currentWorkout = Workout::whereKey($workout->id)->lockForUpdate()->firstOrFail();
+            $room = Room::whereKey($data['room_id'])->lockForUpdate()->firstOrFail();
 
             $this->ensureInventoryAvailable($data, $inventory, $currentWorkout->id);
             $this->ensureScheduleAvailable($data, $currentWorkout->id);
 
-            $room = Room::findOrFail($data['room_id']);
-
             $participants = $currentWorkout->occupyingRecords()->count();
 
-            if ($participants > $room->capacity) {
+            if ($currentWorkout->bookedRecords()->count() > $room->capacity) {
                 throw ValidationException::withMessages([
-                    'room_id' => 'В выбранном зале недостаточно мест '
-                        .'для уже подтверждённых участников.',
+                    'room_id' => 'В выбранном зале недостаточно мест для уже записавшихся участников.',
                 ]);
             }
 
